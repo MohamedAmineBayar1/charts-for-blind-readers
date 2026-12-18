@@ -1,0 +1,11 @@
+{
+  "model_id": "Qwen/Qwen3-VL-2B-Instruct",
+  "adapter_id": null,
+  "prompt_version": "qa-v1",
+  "split": "test",
+  "n": null,
+  "seed": 0,
+  "git_commit": "53705e4fe7ebc71a8a8fba099c252673f324cefe",
+  "relaxed_accuracy": 0.7928,
+  "n_scored": 2500
+}
