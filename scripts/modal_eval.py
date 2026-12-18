@@ -53,7 +53,7 @@ def evaluate(run_id: str, n: int, seed: int, commit: str, task: str = "qa") -> d
     out_dir = f"/runs/{run_id}"
     command = "eval-table" if task == "table" else "eval"
     try:
-        run(
+        _run(
             "chartreader", command, "--model", "hf", "--n", str(n), "--seed", str(seed),
             "--out", out_dir, cwd="/repo",
         )
