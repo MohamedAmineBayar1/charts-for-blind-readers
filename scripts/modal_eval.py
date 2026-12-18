@@ -34,8 +34,8 @@ image = (
     modal.Image.debian_slim(python_version="3.11")
     .apt_install("git")
     .pip_install(
-        "torch", "torchvision", "transformers>=4.57", "accelerate", "datasets", "pillow", "scipy",
-        "pymupdf",
+        "torch", "torchvision", "transformers>=4.57", "accelerate", "peft", "datasets", "pillow",
+        "scipy", "pymupdf",
     )
 )
 runs = modal.Volume.from_name("chartreader-runs", create_if_missing=True)
@@ -111,7 +111,7 @@ def _install_repo(commit: str) -> None:
 
 
 @app.function(
-    gpu="L4", timeout=60 * 60, volumes={"/root/.cache/huggingface": hf_cache, "/adapters": adapters}
+    gpu=["L4", "A10G"], timeout=60 * 60, volumes={"/root/.cache/huggingface": hf_cache, "/adapters": adapters}
 )
 def read(pdf_bytes: bytes, commit: str, adapter: str = "") -> dict[str, str]:
     """Run `chartreader read` on the given PDF; return the HTML and text reports."""

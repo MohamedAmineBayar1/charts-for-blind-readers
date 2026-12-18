@@ -57,7 +57,7 @@ class HFModel:
                 from peft import PeftModel
             except ImportError as exc:
                 raise ImportError(
-                    "Loading a LoRA adapter needs peft (planned for Milestone 3)."
+                    "Loading a LoRA adapter needs peft: pip install -e '.[hf]'"
                 ) from exc
             self.model = PeftModel.from_pretrained(self.model, adapter_id)
         self.model.eval()
