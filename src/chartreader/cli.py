@@ -1,0 +1,49 @@
+"""Command line interface: `chartreader eval ...`."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from typing import Optional
+
+from chartreader.data import load_chartqa, sample
+from chartreader.eval import run_eval
+from chartreader.models import get_model
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="chartreader")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    eval_cmd = commands.add_parser("eval", help="Score a model on ChartQA (relaxed accuracy).")
+    eval_cmd.add_argument("--model", choices=("fake", "hf"), required=True)
+    eval_cmd.add_argument("--model-id", help="Hugging Face model id (hf backend).")
+    eval_cmd.add_argument("--adapter-id", help="LoRA adapter id (hf backend).")
+    eval_cmd.add_argument("--split", default="test")
+    eval_cmd.add_argument("--n", type=int, default=500, help="Subset size; 0 = full split.")
+    eval_cmd.add_argument("--seed", type=int, default=0)
+    eval_cmd.add_argument("--out", required=True, help="Run folder, e.g. results/<run_id>.")
+    return parser
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    """Run the requested command and return a process exit code."""
+    args = _build_parser().parse_args(argv)
+
+    model_kwargs = {}
+    if args.model_id:
+        model_kwargs["model_id"] = args.model_id
+    if args.adapter_id:
+        model_kwargs["adapter_id"] = args.adapter_id
+
+    n = None if args.n == 0 else args.n
+    examples = sample(load_chartqa(args.split), n, args.seed)
+    model = get_model(args.model, **model_kwargs)
+    metrics = run_eval(model, examples, Path(args.out), split=args.split, n=n, seed=args.seed)
+    print(json.dumps(metrics, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
