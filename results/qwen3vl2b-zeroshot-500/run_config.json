@@ -1,0 +1,8 @@
+{
+  "model_id": "Qwen/Qwen3-VL-2B-Instruct",
+  "adapter_id": null,
+  "prompt_version": "qa-v1",
+  "split": "test",
+  "n": 500,
+  "seed": 0
+}
