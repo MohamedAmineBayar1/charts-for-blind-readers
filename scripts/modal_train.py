@@ -141,4 +141,7 @@ def main(
     ]
     if resume:
         options.append("--resume")
-    train.remote(name, commit, options)
+    # spawn + --detach: the job runs on Modal on its own. A blocking .remote() call is
+    # cancelled when the local client is killed, even with --detach.
+    call = train.spawn(name, commit, options)
+    print(f"Spawned training call {call.object_id}; follow it with `modal app logs`.")
