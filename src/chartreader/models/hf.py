@@ -1,59 +1,76 @@
-"""Optional Hugging Face vision-language model backend."""
+"""Optional Hugging Face vision-language model backend (needs the `hf` extra)."""
 
-from typing import Any
+from __future__ import annotations
+
+from typing import Any, Optional
 
 from PIL import Image
 
-from chartreader.models.base import ChartModel, qa_prompt
+from chartreader.models.base import qa_prompt
+
+DEFAULT_MODEL_ID = "Qwen/Qwen3-VL-2B-Instruct"
 
 
 class HFModel:
-    """Run greedy image question answering with a Transformers model."""
+    """Greedy chart question answering with a Transformers image-text-to-text model."""
 
-    def __init__(self, model_id: str = "Qwen/Qwen3-VL-2B-Instruct", adapter_id: str | None = None,
-                 load_in_4bit: bool = False, max_new_tokens: int = 16) -> None:
-        """Load model and processor; optional dependencies are imported lazily."""
+    def __init__(
+        self,
+        model_id: str = DEFAULT_MODEL_ID,
+        adapter_id: Optional[str] = None,
+        load_in_4bit: bool = False,
+        max_new_tokens: int = 16,
+    ) -> None:
+        """Load processor and model on the GPU when one is available; imports are lazy."""
         try:
             import torch
             from transformers import AutoModelForImageTextToText, AutoProcessor
         except ImportError as exc:
-            raise ImportError("HF backend requires the 'hf' extra: torch and transformers") from exc
+            raise ImportError(
+                "The hf backend needs the 'hf' extra: pip install -e \".[hf]\""
+            ) from exc
         if load_in_4bit:
-            try:
-                import bitsandbytes  # noqa: F401
-            except ImportError as exc:
-                raise ImportError("4-bit loading requires bitsandbytes, which is not an approved dependency") from exc
+            raise ImportError(
+                "4-bit loading needs bitsandbytes, which is not an approved dependency yet."
+            )
+
         self.model_id = model_id
         self.adapter_id = adapter_id
         self.max_new_tokens = max_new_tokens
+        self._torch = torch
         self.processor = AutoProcessor.from_pretrained(model_id)
-        self.model = AutoModelForImageTextToText.from_pretrained(model_id)
+        self.model = AutoModelForImageTextToText.from_pretrained(
+            model_id, torch_dtype="auto", device_map="auto"
+        )
         if adapter_id:
             try:
                 from peft import PeftModel
             except ImportError as exc:
-                raise ImportError("Adapters require the optional peft package") from exc
+                raise ImportError(
+                    "Loading a LoRA adapter needs peft (planned for Milestone 3)."
+                ) from exc
             self.model = PeftModel.from_pretrained(self.model, adapter_id)
-        self.torch = torch
+        self.model.eval()
 
     def answer(self, image: Image.Image, question: str) -> str:
-        """Generate a greedy answer and return only newly generated text."""
-        messages: list[dict[str, Any]] = [{"role": "user", "content": [
-            {"type": "image", "image": image}, {"type": "text", "text": qa_prompt(question)}]}]
-        prompt = self.processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        """Return only the newly generated answer text."""
+        messages: list[dict[str, Any]] = [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "image", "image": image},
+                    {"type": "text", "text": qa_prompt(question)},
+                ],
+            }
+        ]
+        prompt = self.processor.apply_chat_template(
+            messages, tokenize=False, add_generation_prompt=True
+        )
         inputs = self.processor(text=[prompt], images=[image], return_tensors="pt")
-        output = self.model.generate(**inputs, do_sample=False, max_new_tokens=self.max_new_tokens)
+        inputs = inputs.to(self.model.device)
+        with self._torch.inference_mode():
+            output = self.model.generate(
+                **inputs, do_sample=False, max_new_tokens=self.max_new_tokens
+            )
         new_tokens = output[:, inputs["input_ids"].shape[1]:]
         return self.processor.batch_decode(new_tokens, skip_special_tokens=True)[0].strip()
-
-
-def get_model(name: str, **kwargs: Any) -> ChartModel:
-    """Construct a supported model backend."""
-    if name == "fake":
-        return FakeModel(**kwargs)
-    if name == "hf":
-        return HFModel(**kwargs)
-    raise ValueError(f"Unknown model backend: {name}")
-
-
-from chartreader.models.fake import FakeModel

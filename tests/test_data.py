@@ -20,8 +20,9 @@ def test_sample_is_deterministic():
 
 
 def test_sample_n_larger_than_data_returns_all():
-    examples = examples_from_records([], "test")
-    assert sample(examples, 5, 0) == []
+    records = [{"image": Image.new("RGB", (4, 4)), "query": str(i), "label": ["a"]} for i in range(3)]
+    examples = examples_from_records(records, "test")
+    assert sample(examples, 5, 0) == examples
 
 
 def test_sample_none_returns_all():
