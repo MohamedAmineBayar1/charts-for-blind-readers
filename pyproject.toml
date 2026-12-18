@@ -12,7 +12,7 @@ dependencies = ["datasets", "Pillow", "pymupdf", "scipy"]
 
 [project.optional-dependencies]
 # Qwen3-VL needs transformers 4.57 or newer.
-hf = ["torch", "transformers>=4.57", "accelerate"]
+hf = ["torch", "transformers>=4.57", "accelerate", "peft"]
 # pytest 9.2 crashes at startup on Python 3.10.0 (NodeId._str_cache AttributeError).
 dev = ["pytest>=8,<9.2"]
 

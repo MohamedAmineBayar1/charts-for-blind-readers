@@ -1,12 +1,14 @@
-"""Command line interface: `chartreader eval`, `eval-table` and `read`."""
+"""Command line interface: `chartreader eval`, `eval-table`, `read` and `train`."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from typing import Optional
 
+from chartreader import train as training
 from chartreader.data import load_chartqa, load_chartqa_tables, sample
 from chartreader.eval import rescore_table_run, run_eval, run_table_eval
 from chartreader.models import get_model
@@ -46,7 +48,72 @@ def _build_parser() -> argparse.ArgumentParser:
         "rescore-table", help="Recompute the scores of a saved table run (no model needed)."
     )
     rescore_cmd.add_argument("run_dir", type=Path, help="Run folder, e.g. results/<run_id>.")
+    train_cmd = commands.add_parser(
+        "train", help="Fine-tune Qwen3-VL with LoRA on ChartQA train (needs the hf extra)."
+    )
+    _add_train_arguments(train_cmd)
     return parser
+
+
+def _add_train_arguments(command: argparse.ArgumentParser) -> None:
+    """Add the data, schedule and output options of the train command."""
+    defaults = training.TrainConfig()
+    command.add_argument("--out", required=True, help="Run folder, e.g. runs/lora.")
+    command.add_argument(
+        "--n-table", type=int, default=defaults.n_table, help="Table training examples."
+    )
+    command.add_argument(
+        "--n-qa", type=int, default=defaults.n_qa, help="QA training examples."
+    )
+    command.add_argument(
+        "--n-val-table",
+        type=int,
+        default=defaults.n_val_table,
+        help="Table validation examples.",
+    )
+    command.add_argument(
+        "--n-val-qa", type=int, default=defaults.n_val_qa, help="QA validation examples."
+    )
+    command.add_argument(
+        "--max-steps",
+        type=int,
+        default=defaults.max_steps,
+        help="Optimiser steps; 0 = one epoch.",
+    )
+    command.add_argument(
+        "--eval-steps", type=int, default=defaults.eval_steps, help="Evaluate every N steps."
+    )
+    command.add_argument(
+        "--save-steps", type=int, default=defaults.save_steps, help="Checkpoint every N steps."
+    )
+    command.add_argument(
+        "--resume",
+        action="store_true",
+        help="Continue from the last checkpoint in the output folder.",
+    )
+
+
+def _run_train(args: argparse.Namespace) -> int:
+    """Run LoRA training, or explain how to install the hf extra."""
+    if not training.hf_dependencies_available():
+        print(
+            f"The train command needs the hf extra: {training.HF_EXTRA_HINT}",
+            file=sys.stderr,
+        )
+        return 2
+    config = training.TrainConfig(
+        output_dir=args.out,
+        n_table=args.n_table,
+        n_qa=args.n_qa,
+        n_val_table=args.n_val_table,
+        n_val_qa=args.n_val_qa,
+        max_steps=args.max_steps,
+        eval_steps=args.eval_steps,
+        save_steps=args.save_steps,
+    )
+    adapter_path = training.train_lora(config, resume=args.resume)
+    print(f"Adapter saved to {adapter_path}")
+    return 0
 
 
 def _run_read(args: argparse.Namespace, model_kwargs: dict) -> int:
@@ -71,6 +138,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.command == "rescore-table":
         print(json.dumps(rescore_table_run(args.run_dir), indent=2))
         return 0
+    if args.command == "train":
+        return _run_train(args)
 
     model_kwargs = {}
     if args.model_id:
