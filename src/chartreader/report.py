@@ -70,7 +70,10 @@ def _section_lines(result: ChartResult) -> list[str]:
         f'<section aria-labelledby="chart-{result.index}-heading">',
         f'<h2 id="chart-{result.index}-heading">{heading}</h2>',
         f"<p>{summary}</p>",
-        f'<img src="{_image_data_uri(result.image)}" alt="{summary}">',
+        # Short alt: the summary is in the paragraph above, so repeating it would make
+        # screen readers read it twice.
+        f'<img src="{_image_data_uri(result.image)}" '
+        f'alt="Chart {result.index}. Its summary and data table are in the text.">',
     ]
     if result.table is None:
         lines.append(f"<p>{NO_TABLE_TEXT}</p>")

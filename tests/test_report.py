@@ -77,7 +77,8 @@ def test_report_accessibility_structure() -> None:
     assert source.startswith("data:image/png;base64,")
     decoded = base64.b64decode(source.split(",", 1)[1])
     assert decoded.startswith(b"\x89PNG")
-    assert images[0]["alt"] == summary
+    # The summary is already in the <p> above; the alt text must not make screen readers repeat it.
+    assert images[0]["alt"] == "Chart 1. Its summary and data table are in the text."
     captions = collector.with_tag("caption")
     assert len(captions) == 1
     assert "Data for chart 1, page 2" in title_text
@@ -146,7 +147,7 @@ def test_report_escapes_model_strings() -> None:
     assert "C&amp;D" in html
     assert "&quot;1&quot;" in html
     assert "Report &lt;1&gt; &amp; notes" in html
-    assert 'alt="&lt;script&gt;alert(1)&lt;/script&gt;"' in html
+    assert html.count("&lt;script&gt;alert(1)&lt;/script&gt;") == 1  # in the <p> only
 
 
 def test_render_text_reads_rows() -> None:
