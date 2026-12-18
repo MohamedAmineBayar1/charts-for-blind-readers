@@ -110,3 +110,13 @@ def test_cli_train_passes_options(tmp_path, monkeypatch):
     assert config.output_dir == str(out)
     assert recorded["resume"] is True
     assert config.n_qa == 1000
+
+
+def test_warmup_steps_follow_the_ratio():
+    config = chartreader.train.TrainConfig()
+    # 2,000 examples / (1 x 16) = 125 steps; 3% of 125 = 3.75 -> 4.
+    assert chartreader.train.total_steps(config, 2000) == 125
+    assert chartreader.train.warmup_steps(config, 2000) == 4
+    capped = chartreader.train.TrainConfig(max_steps=100)
+    assert chartreader.train.total_steps(capped, 2000) == 100
+    assert chartreader.train.warmup_steps(capped, 2000) == 3

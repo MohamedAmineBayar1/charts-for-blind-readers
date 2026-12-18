@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import shutil
 from dataclasses import asdict, dataclass
@@ -81,6 +82,19 @@ def lora_target_regex(names: Sequence[str]) -> str:
     # Qwen3-VL keeps the vision tower under `model.visual` and the LM under
     # `model.language_model`, so excluding "visual" freezes the tower.
     return rf"^(?!.*visual).*language_model.*\.({joined})$"
+
+
+def total_steps(config: TrainConfig, n_train: int) -> int:
+    """Optimiser steps of the run: `max_steps`, or every example once per epoch."""
+    if config.max_steps > 0:
+        return config.max_steps
+    batch = config.per_device_train_batch_size * config.gradient_accumulation_steps
+    return math.ceil(math.ceil(n_train / batch) * config.num_train_epochs)
+
+
+def warmup_steps(config: TrainConfig, n_train: int) -> int:
+    """Warmup length in steps: `warmup_ratio` of the run, rounded up."""
+    return math.ceil(config.warmup_ratio * total_steps(config, n_train))
 
 
 def hf_dependencies_available() -> bool:
@@ -188,7 +202,8 @@ def train_lora(config: TrainConfig, resume: bool = False) -> Path:
         bf16=config.bf16,
         learning_rate=config.learning_rate,
         lr_scheduler_type=config.lr_scheduler_type,
-        warmup_ratio=config.warmup_ratio,
+        # transformers 5 dropped warmup_ratio; pass the same warmup as a step count.
+        warmup_steps=warmup_steps(config, len(train_examples)),
         per_device_train_batch_size=config.per_device_train_batch_size,
         gradient_accumulation_steps=config.gradient_accumulation_steps,
         max_steps=-1 if config.max_steps == 0 else config.max_steps,
