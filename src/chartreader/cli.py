@@ -1,4 +1,4 @@
-"""Command line interface: `chartreader eval ...` and `chartreader eval-table ...`."""
+"""Command line interface: `chartreader eval`, `eval-table` and `read`."""
 
 from __future__ import annotations
 
@@ -10,6 +10,8 @@ from typing import Optional
 from chartreader.data import load_chartqa, load_chartqa_tables, sample
 from chartreader.eval import run_eval, run_table_eval
 from chartreader.models import get_model
+from chartreader.reader import read_pdf
+from chartreader.report import render_report, render_text
 
 
 def _add_eval_arguments(command: argparse.ArgumentParser, default_n: int) -> None:
@@ -33,7 +35,30 @@ def _build_parser() -> argparse.ArgumentParser:
         "eval-table", help="Score chart-to-table extraction on ChartQA (RMS-F1)."
     )
     _add_eval_arguments(table_cmd, default_n=300)
+    read_cmd = commands.add_parser(
+        "read", help="Read the charts in a PDF into an accessible HTML report."
+    )
+    read_cmd.add_argument("pdf", type=Path, help="Input PDF file.")
+    read_cmd.add_argument("--model", choices=("fake", "hf"), required=True)
+    read_cmd.add_argument("--model-id", help="Hugging Face model id (hf backend).")
+    read_cmd.add_argument("--out", required=True, help="HTML report path, e.g. report.html.")
     return parser
+
+
+def _run_read(args: argparse.Namespace, model_kwargs: dict) -> int:
+    """Read a PDF, write its HTML and text reports and print the chart count."""
+    model = get_model(args.model, **model_kwargs)
+    results = read_pdf(args.pdf, model)
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(
+        render_report(results, args.pdf.stem), encoding="utf-8", newline="\n"
+    )
+    out_path.with_suffix(".txt").write_text(
+        render_text(results), encoding="utf-8", newline="\n"
+    )
+    print(f"Found {len(results)} chart(s).")
+    return 0
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -43,6 +68,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     model_kwargs = {}
     if args.model_id:
         model_kwargs["model_id"] = args.model_id
+    if args.command == "read":
+        return _run_read(args, model_kwargs)
     if args.adapter_id:
         model_kwargs["adapter_id"] = args.adapter_id
 
