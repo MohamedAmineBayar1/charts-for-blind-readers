@@ -67,10 +67,45 @@ def test_finds_vector_chart(tmp_path: Path) -> None:
     candidate = candidates[0]
     assert candidate.page == 1
     assert candidate.source == "vector"
-    assert candidate.bbox == pytest.approx((100.0, 100.0, 500.0, 400.0))
+    # Drawings span (100, 100, 500, 400); the 36 pt label margin is added on every side.
+    assert candidate.bbox == pytest.approx((64.0, 64.0, 536.0, 436.0))
     assert isinstance(candidate.image, Image.Image)
     assert candidate.image.mode == "RGB"
-    assert candidate.image.size == (800, 600)
+    assert candidate.image.size == (944, 744)
+
+
+def test_vector_chart_keeps_axis_labels(tmp_path: Path) -> None:
+    """Axis labels are text, not drawings: the rendered region must still contain them."""
+    pdf_path = tmp_path / "labels.pdf"
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=800)
+    _draw_vector_chart(page)
+    page.insert_text((140, 420), "Q1")
+    page.insert_text((70, 105), "250")
+    doc.save(pdf_path)
+    doc.close()
+
+    candidate = find_chart_candidates(pdf_path)[0]
+    clip = pymupdf.Rect(candidate.bbox)
+
+    with pymupdf.open(str(pdf_path)) as document:
+        text = document[0].get_text(clip=clip)
+    assert "Q1" in text
+    assert "250" in text
+
+
+def test_label_margin_stays_on_page(tmp_path: Path) -> None:
+    pdf_path = tmp_path / "edge.pdf"
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=800)
+    page.draw_rect(pymupdf.Rect(10, 10, 300, 300), color=(0, 0, 0), fill=(0.5, 0.5, 0.5))
+    doc.save(pdf_path)
+    doc.close()
+
+    candidate = find_chart_candidates(pdf_path)[0]
+
+    assert candidate.bbox[0] == pytest.approx(0.0)
+    assert candidate.bbox[1] == pytest.approx(0.0)
 
 
 def test_ignores_small_logo(tmp_path: Path) -> None:
@@ -132,5 +167,6 @@ def test_overlapping_image_and_vector_merge_into_one(tmp_path: Path) -> None:
     assert len(candidates) == 1
     candidate = candidates[0]
     assert candidate.page == 1
-    assert candidate.bbox == pytest.approx((96.0, 96.0, 404.0, 304.0))
+    # The vector frame (96, 96, 404, 304) grows by the 36 pt label margin before merging.
+    assert candidate.bbox == pytest.approx((60.0, 60.0, 440.0, 340.0))
     assert candidate.source == "image"

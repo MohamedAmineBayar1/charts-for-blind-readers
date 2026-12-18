@@ -59,12 +59,26 @@ def _union(first: BBox, second: BBox) -> BBox:
     )
 
 
-def _raw_boxes(page: pymupdf.Page, min_size: float) -> list[tuple[BBox, str]]:
+def _grow(bbox: BBox, margin: float, page_box: BBox) -> BBox:
+    """Grow `bbox` by `margin` on every side, staying inside `page_box`."""
+    return (
+        max(page_box[0], bbox[0] - margin),
+        max(page_box[1], bbox[1] - margin),
+        min(page_box[2], bbox[2] + margin),
+        min(page_box[3], bbox[3] + margin),
+    )
+
+
+def _raw_boxes(
+    page: pymupdf.Page, min_size: float, label_margin: float
+) -> list[tuple[BBox, str]]:
     """Return chart-sized embedded image and vector drawing boxes on a page.
 
     An embedded image is a chart candidate when its placed box is at least
     `min_size` PDF points on both sides; vector drawings come pre-clustered
     by PyMuPDF (`page.cluster_drawings`) and are filtered by the same size.
+    Vector boxes then grow by `label_margin`: axis labels, tick values and
+    legends are text, not drawings, and the model needs them to read the data.
     """
     boxes: list[tuple[BBox, str]] = []
     for info in page.get_image_info():
@@ -72,11 +86,16 @@ def _raw_boxes(page: pymupdf.Page, min_size: float) -> list[tuple[BBox, str]]:
         boxes.append((bbox, "image"))
     for rect in page.cluster_drawings():
         boxes.append((_rect_bbox(rect), "vector"))
-    return [
-        (bbox, source)
-        for bbox, source in boxes
-        if bbox[2] - bbox[0] >= min_size and bbox[3] - bbox[1] >= min_size
-    ]
+
+    page_box = _rect_bbox(page.rect)
+    kept: list[tuple[BBox, str]] = []
+    for bbox, source in boxes:
+        if bbox[2] - bbox[0] < min_size or bbox[3] - bbox[1] < min_size:
+            continue
+        if source == "vector":
+            bbox = _grow(bbox, label_margin, page_box)
+        kept.append((bbox, source))
+    return kept
 
 
 def _merge_boxes(boxes: list[tuple[BBox, str]]) -> list[tuple[BBox, str]]:
@@ -120,19 +139,21 @@ def find_chart_candidates(
     pdf_path: Path,
     min_size: float = 120.0,
     dpi: int = 144,
+    label_margin: float = 36.0,
 ) -> list[ChartCandidate]:
     """Find chart-sized regions in a PDF, ordered by page then top-to-bottom.
 
     Embedded images and clusters of vector drawings are candidates when both
-    sides of their bounding box are at least `min_size` PDF points. Boxes
-    overlapping by more than 50% of the smaller box's area are merged into
-    one candidate, then each candidate is rendered at `dpi` dots per inch.
+    sides of their bounding box are at least `min_size` PDF points. Vector
+    boxes grow by `label_margin` points (half an inch) so text labels stay in.
+    Boxes overlapping by more than 50% of the smaller box's area are merged
+    into one candidate, then each candidate is rendered at `dpi` dots per inch.
     Ordering is by 1-based page, then top edge and left edge.
     """
     candidates: list[ChartCandidate] = []
     with pymupdf.open(str(pdf_path)) as document:
         for page_number, page in enumerate(document, start=1):
-            boxes = _merge_boxes(_raw_boxes(page, min_size))
+            boxes = _merge_boxes(_raw_boxes(page, min_size, label_margin))
             boxes.sort(key=lambda item: (item[0][1], item[0][0], item[0][3], item[0][2]))
             for bbox, source in boxes:
                 candidates.append(
