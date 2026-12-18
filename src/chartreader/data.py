@@ -30,24 +30,32 @@ class ChartQAExample:
 
 @dataclass(frozen=True)
 class ChartTableExample:
-    """One chart image and its reference data table from ChartQA."""
+    """One chart image and its reference data table from ChartQA.
+
+    The image is kept as compressed PNG bytes and decoded on access, so loading all 1,509
+    test charts costs tens of MB instead of gigabytes of decoded pixels.
+    """
 
     id: str
-    image: Image.Image
+    png: bytes
     table: Table
+
+    @property
+    def image(self) -> Image.Image:
+        """Decode the chart image (a new PIL image on each access)."""
+        with Image.open(io.BytesIO(self.png)) as image:
+            image.load()
+            return image.copy()
 
 
 def table_examples_from_files(
     pairs: Iterable[tuple[str, bytes, str]],
 ) -> list[ChartTableExample]:
     """Build table examples from (file name, PNG bytes, CSV text), sorted by file stem."""
-    examples = []
-    for name, png_bytes, csv_text in pairs:
-        with Image.open(io.BytesIO(png_bytes)) as image:
-            picture = image.copy()
-        examples.append(
-            ChartTableExample(Path(name).stem, picture, table_from_csv(csv_text))
-        )
+    examples = [
+        ChartTableExample(Path(name).stem, png_bytes, table_from_csv(csv_text))
+        for name, png_bytes, csv_text in pairs
+    ]
     return sorted(examples, key=lambda example: example.id)
 
 
