@@ -124,12 +124,18 @@ class SFTCollator:
                 return_tensors=None,
             )
             full_ids = _as_plain(full_inputs["input_ids"])[0]
+            if list(full_ids[:prompt_length]) != list(prompt_ids):
+                raise ValueError(
+                    "chat template: the prompt is not a prefix of the full chat, "
+                    "so the answer tokens cannot be located for label masking"
+                )
             input_ids = list(full_ids[:prompt_length])
-            target_ids = truncate_target_ids(
-                list(full_ids[prompt_length:]),
-                self.max_target_tokens,
-                eos_id,
-            )
+            answer_ids = list(full_ids[prompt_length:])
+            # The template may add tokens after the end-of-turn token (Qwen adds a
+            # newline); the model should learn to stop at end-of-turn, so cut there.
+            if eos_id in answer_ids:
+                answer_ids = answer_ids[: answer_ids.index(eos_id) + 1]
+            target_ids = truncate_target_ids(answer_ids, self.max_target_tokens, eos_id)
             input_ids.extend(target_ids)
             sequences.append(input_ids)
             labels.append(mask_prompt_labels(input_ids, prompt_length, pad_id))
@@ -157,11 +163,9 @@ class SFTCollator:
         return self._maybe_tensors(result)
 
     def _maybe_tensors(self, batch: dict[str, Any]) -> dict[str, Any]:
-        """Convert lists to torch tensors when requested and torch is installed."""
+        """Convert lists to torch tensors when requested (torch is then required)."""
         if not self.return_tensors:
             return batch
-        try:
-            import torch
-        except ImportError:
-            return batch
+        import torch
+
         return {key: torch.tensor(value) for key, value in batch.items()}

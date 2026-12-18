@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from PIL import Image
 
 from chartreader.sft import (
@@ -159,3 +160,34 @@ def test_collator_pads_batch_and_truncates_targets():
     ]
     assert output["pixel_values"] == [[2, 3], [3, 3]]
     assert output["image_grid_thw"] == [[1, 1, 1], [1, 1, 1]]
+
+
+class QwenLikeProcessor(FakeProcessor):
+    """Ends each turn like Qwen's template: an end-of-turn token (id 2), then a newline."""
+
+    def apply_chat_template(self, messages, tokenize=False, add_generation_prompt=False):
+        text = super().apply_chat_template(messages, tokenize, add_generation_prompt)
+        if not add_generation_prompt:
+            text += "\x02\n"  # "\x02" tokenizes to 2, the eos id
+        return text
+
+
+def test_collator_drops_template_tokens_after_end_of_turn():
+    collator = SFTCollator(QwenLikeProcessor(), return_tensors=False)
+    output = collator([FakeExample("Q", "42", Image.new("RGB", (2, 3)))])
+    assert output["input_ids"][0][-3:] == [ord("4"), ord("2"), 2]
+    assert output["labels"][0][-3:] == [ord("4"), ord("2"), 2]
+
+
+class MismatchedProcessor(FakeProcessor):
+    """Writes the prompt differently with and without the answer."""
+
+    def apply_chat_template(self, messages, tokenize=False, add_generation_prompt=False):
+        text = super().apply_chat_template(messages, tokenize, add_generation_prompt)
+        return text if add_generation_prompt else "#" + text
+
+
+def test_collator_rejects_prompt_that_is_not_a_prefix():
+    collator = SFTCollator(MismatchedProcessor(), return_tensors=False)
+    with pytest.raises(ValueError, match="prefix"):
+        collator([FakeExample("Q", "42", Image.new("RGB", (2, 3)))])
