@@ -2,8 +2,11 @@
 
 Usage (needs the Modal CLI and a Modal token; Modal is not a project dependency):
 
-    modal run scripts/modal_eval.py --run-id qwen3vl2b-zeroshot-500 --n 500
-    modal run scripts/modal_eval.py --run-id qwen3vl2b-zeroshot-full --n 0
+    modal run --detach scripts/modal_eval.py --run-id qwen3vl2b-zeroshot-500 --n 500
+    modal run --detach scripts/modal_eval.py --run-id qwen3vl2b-zeroshot-full --n 0
+
+With --detach the GPU job keeps running if the local command stops; fetch the run folder with
+`modal volume get chartreader-runs <run-id> results/`.
 
 The GPU worker clones the public repo at the given commit (default: origin/main), so the
 `git_commit` recorded in metrics.json always points at public code. Runs resume: the run folder
@@ -29,7 +32,8 @@ app = modal.App("chartreader-eval", image=image)
 
 
 @app.function(
-    gpu="T4",
+    # L4 runs bf16 natively; on a T4 (no bf16) Qwen3-VL-2B took ~17 s per question.
+    gpu="L4",
     timeout=4 * 60 * 60,
     volumes={"/runs": runs, "/root/.cache/huggingface": hf_cache},
 )
