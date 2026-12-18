@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Charts for blind readers: chart data tables, spoken summaries and Q&A from PDFs."
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["datasets", "Pillow"]
+dependencies = ["datasets", "Pillow", "pymupdf", "scipy"]
 
 [project.optional-dependencies]
 # Qwen3-VL needs transformers 4.57 or newer.
