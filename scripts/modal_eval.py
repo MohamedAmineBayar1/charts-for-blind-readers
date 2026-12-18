@@ -1,10 +1,13 @@
-"""Run `chartreader eval` or `eval-table` on a Modal cloud GPU and copy the run folder back.
+"""Run `chartreader eval`, `eval-table` or `read` on a Modal cloud GPU and copy the output back.
 
 Usage (needs the Modal CLI and a Modal token; Modal is not a project dependency):
 
     modal run --detach scripts/modal_eval.py --run-id qwen3vl2b-zeroshot-500 --n 500
     modal run --detach scripts/modal_eval.py --run-id qwen3vl2b-zeroshot-full --n 0
     modal run --detach scripts/modal_eval.py --run-id qwen3vl2b-zeroshot-table300 --task table --n 300
+    modal run scripts/modal_eval.py --task read --pdf examples/demo.pdf
+
+`--task read` writes <pdf stem>-report.html and .txt next to the input PDF.
 
 With --detach the GPU job keeps running if the local command stops; fetch the run folder with
 `modal volume get chartreader-runs <run-id> results/`.
@@ -26,7 +29,8 @@ image = (
     modal.Image.debian_slim(python_version="3.11")
     .apt_install("git")
     .pip_install(
-        "torch", "torchvision", "transformers>=4.57", "accelerate", "datasets", "pillow", "scipy"
+        "torch", "torchvision", "transformers>=4.57", "accelerate", "datasets", "pillow", "scipy",
+        "pymupdf",
     )
 )
 runs = modal.Volume.from_name("chartreader-runs", create_if_missing=True)
@@ -42,20 +46,9 @@ app = modal.App("chartreader-eval", image=image)
 )
 def evaluate(run_id: str, n: int, seed: int, commit: str, task: str = "qa") -> dict[str, str]:
     """Clone the repo at `commit`, run the eval into /runs/<run_id>, return its files."""
-    import subprocess
-
     if task not in ("qa", "table"):
         raise ValueError(f"Unknown task: {task!r} (expected 'qa' or 'table')")
-
-    def run(*cmd: str, cwd: str | None = None) -> None:
-        print("$", " ".join(cmd), flush=True)
-        subprocess.run(cmd, check=True, cwd=cwd)
-
-    run("nvidia-smi", "--query-gpu=name,memory.total", "--format=csv")
-    run("git", "clone", "-q", REPO_URL, "/repo")
-    run("git", "checkout", "-q", commit, cwd="/repo")
-    run("git", "log", "--oneline", "-1", cwd="/repo")
-    run("pip", "install", "-q", "--no-deps", "-e", "/repo")
+    _install_repo(commit)
 
     out_dir = f"/runs/{run_id}"
     command = "eval-table" if task == "table" else "eval"
@@ -72,15 +65,61 @@ def evaluate(run_id: str, n: int, seed: int, commit: str, task: str = "qa") -> d
     return {path.name: path.read_text(encoding="utf-8") for path in folder.iterdir()}
 
 
+def _run(*cmd: str, cwd: str | None = None) -> None:
+    """Run a command in the GPU container, echoing it; raise if it fails."""
+    import subprocess
+
+    print("$", " ".join(cmd), flush=True)
+    subprocess.run(cmd, check=True, cwd=cwd)
+
+
+def _install_repo(commit: str) -> None:
+    """Clone the public repo at `commit` into /repo and install the package."""
+    _run("nvidia-smi", "--query-gpu=name,memory.total", "--format=csv")
+    _run("git", "clone", "-q", REPO_URL, "/repo")
+    _run("git", "checkout", "-q", commit, cwd="/repo")
+    _run("git", "log", "--oneline", "-1", cwd="/repo")
+    _run("pip", "install", "-q", "--no-deps", "-e", "/repo")
+
+
+@app.function(gpu="L4", timeout=60 * 60, volumes={"/root/.cache/huggingface": hf_cache})
+def read(pdf_bytes: bytes, commit: str) -> dict[str, str]:
+    """Run `chartreader read` on the given PDF; return the HTML and text reports."""
+    _install_repo(commit)
+    pdf = pathlib.Path("/tmp/input.pdf")
+    pdf.write_bytes(pdf_bytes)
+    try:
+        _run("chartreader", "read", str(pdf), "--model", "hf", "--out", "/tmp/report.html")
+    finally:
+        hf_cache.commit()
+    return {
+        "html": pathlib.Path("/tmp/report.html").read_text(encoding="utf-8"),
+        "txt": pathlib.Path("/tmp/report.txt").read_text(encoding="utf-8"),
+    }
+
+
 @app.local_entrypoint()
 def main(
-    run_id: str,
+    run_id: str = "",
     n: int = 500,
     seed: int = 0,
     commit: str = "main",
     task: str = "qa",
+    pdf: str = "",
 ) -> None:
-    """Run remotely, then write the returned files to results/<run_id>/ locally."""
+    """Run remotely, then write the returned files locally."""
+    if task == "read":
+        if not pdf:
+            raise SystemExit("--task read needs --pdf PATH")
+        source = pathlib.Path(pdf).resolve()
+        reports = read.remote(source.read_bytes(), commit)
+        for suffix, text in reports.items():
+            target = source.with_name(f"{source.stem}-report.{suffix}")
+            target.write_text(text, encoding="utf-8")
+            print(f"Wrote {target}")
+        return
+    if not run_id:
+        raise SystemExit("--run-id is required for eval tasks")
     files = evaluate.remote(run_id, n, seed, commit, task)
     out_dir = pathlib.Path(__file__).resolve().parents[1] / "results" / run_id
     out_dir.mkdir(parents=True, exist_ok=True)
