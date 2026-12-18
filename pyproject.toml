@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chartreader"
+version = "0.1.0"
+description = "Charts for blind readers: chart data tables, spoken summaries and Q&A from PDFs."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["datasets", "Pillow"]
+
+[project.optional-dependencies]
+hf = ["torch", "transformers", "accelerate"]
+# pytest 9.2 crashes at startup on Python 3.10.0 (NodeId._str_cache AttributeError).
+dev = ["pytest>=8,<9.2"]
+
+[project.scripts]
+chartreader = "chartreader.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
