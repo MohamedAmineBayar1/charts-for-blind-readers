@@ -4,10 +4,32 @@ from __future__ import annotations
 
 from typing import Any
 
-from chartreader.models.base import PROMPT_VERSION, ChartModel, qa_prompt
+from chartreader.models.base import (
+    CHARTCHECK_PROMPT_VERSION,
+    PROMPT_VERSION,
+    SUMMARY_PROMPT_VERSION,
+    TABLE_PROMPT_VERSION,
+    ChartModel,
+    chartcheck_prompt,
+    qa_prompt,
+    summary_prompt,
+    table_prompt,
+)
 from chartreader.models.fake import FakeModel
 
-__all__ = ["ChartModel", "PROMPT_VERSION", "qa_prompt", "FakeModel", "get_model"]
+__all__ = [
+    "ChartModel",
+    "CHARTCHECK_PROMPT_VERSION",
+    "PROMPT_VERSION",
+    "SUMMARY_PROMPT_VERSION",
+    "TABLE_PROMPT_VERSION",
+    "chartcheck_prompt",
+    "qa_prompt",
+    "summary_prompt",
+    "table_prompt",
+    "FakeModel",
+    "get_model",
+]
 
 
 def get_model(name: str, **kwargs: Any) -> ChartModel:
