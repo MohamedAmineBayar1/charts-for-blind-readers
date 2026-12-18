@@ -31,6 +31,18 @@ def _qa(count: int, split: str = "train") -> list[ChartQAExample]:
     ]
 
 
+def test_sft_from_qa_keeps_compressed_png_when_available():
+    """Training on 28k questions must not hold 28k decoded images in memory."""
+    png = _png_bytes()
+    example = ChartQAExample("train-0", Image.open(io.BytesIO(png)), "q", "1", png=png)
+
+    converted = chartreader.train_data.sft_from_qa([example])
+
+    assert converted[0].png == png
+    assert converted[0].image_obj is None
+    assert converted[0].image.size == (4, 4)
+
+
 def test_sft_from_tables_uses_eval_prompt_and_markdown():
     png = _png_bytes()
     table = Table(("Country", "Value"), (("A", "1"), ("B", "2")))

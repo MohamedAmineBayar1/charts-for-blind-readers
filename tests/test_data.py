@@ -19,6 +19,20 @@ def test_examples_from_records_ids_and_answer():
     assert examples[0].answer == "a"
 
 
+def test_examples_from_records_keeps_undecoded_image_bytes():
+    """Hub records loaded with decode=False carry PNG bytes; images stay compressed."""
+    buffer = io.BytesIO()
+    Image.new("RGB", (6, 4)).save(buffer, format="PNG")
+    png = buffer.getvalue()
+    records = [{"image": {"bytes": png, "path": None}, "query": "q", "label": ["a"]}]
+
+    example = examples_from_records(records, "train")[0]
+
+    assert example.id == "train-0"
+    assert example.png == png
+    assert example.image.size == (6, 4)
+
+
 def test_sample_is_deterministic():
     records = [{"image": Image.new("RGB", (4, 4)), "query": str(i), "label": ["a"]} for i in range(50)]
     examples = examples_from_records(records, "test")

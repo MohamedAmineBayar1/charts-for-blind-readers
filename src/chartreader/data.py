@@ -20,12 +20,17 @@ _EXTRACTED_MARKER = ".complete"
 
 @dataclass(frozen=True)
 class ChartQAExample:
-    """One question, chart image, and reference answer from ChartQA."""
+    """One question, chart image, and reference answer from ChartQA.
+
+    When loaded from the Hub, `image` is opened lazily from `png` (the compressed bytes), so
+    pixels are decoded only when a model reads it; `png` lets training keep just the bytes.
+    """
 
     id: str
     image: Image.Image
     question: str
     answer: str
+    png: bytes | None = None
 
 
 @dataclass(frozen=True)
@@ -98,12 +103,23 @@ def load_chartqa_tables(split: str = "test") -> list[ChartTableExample]:
     return table_examples_from_files(pairs)
 
 
+def _record_image(value: Image.Image | dict) -> tuple[Image.Image, bytes | None]:
+    """Return (image, png bytes) for a decoded PIL image or an undecoded {'bytes': ...} cell."""
+    if isinstance(value, dict):
+        png = value["bytes"]
+        return Image.open(io.BytesIO(png)), png  # lazy: pixels load on first use
+    return value, None
+
+
 def examples_from_records(records: Iterable[dict], split: str) -> list[ChartQAExample]:
     """Convert Hub records into examples with stable split-local identifiers."""
-    return [
-        ChartQAExample(f"{split}-{index}", record["image"], record["query"], record["label"][0])
-        for index, record in enumerate(records)
-    ]
+    examples = []
+    for index, record in enumerate(records):
+        image, png = _record_image(record["image"])
+        examples.append(
+            ChartQAExample(f"{split}-{index}", image, record["query"], record["label"][0], png)
+        )
+    return examples
 
 
 def sample(examples: list[ChartQAExample], n: int | None, seed: int) -> list[ChartQAExample]:
@@ -116,8 +132,14 @@ def sample(examples: list[ChartQAExample], n: int | None, seed: int) -> list[Cha
 
 
 def load_chartqa(split: str = "test") -> list[ChartQAExample]:
-    """Load a ChartQA split from the Hugging Face Hub."""
+    """Load a ChartQA split from the Hugging Face Hub, keeping images compressed.
+
+    Images are not decoded up front (`decode=False`): the train split has 28,299 questions,
+    and decoding them all would take tens of GB of memory.
+    """
+    from datasets import Image as ImageFeature
     from datasets import load_dataset
 
     records = load_dataset("HuggingFaceM4/ChartQA", split=split)
+    records = records.cast_column("image", ImageFeature(decode=False))
     return examples_from_records(records, split)

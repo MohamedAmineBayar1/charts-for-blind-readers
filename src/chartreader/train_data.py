@@ -92,8 +92,9 @@ def sft_from_qa(examples: list[ChartQAExample]) -> list[SFTExample]:
             SFTExample(
                 id=f"qa:{example.id}",
                 task="qa",
-                png=None,
-                image_obj=example.image,
+                # Keep only the compressed bytes when available, never a decoded image.
+                png=example.png,
+                image_obj=None if example.png is not None else example.image,
                 prompt=qa_prompt(example.question),
                 target=example.answer,
             )
