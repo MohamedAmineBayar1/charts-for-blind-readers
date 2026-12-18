@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Optional
 
 from chartreader.data import load_chartqa, load_chartqa_tables, sample
-from chartreader.eval import run_eval, run_table_eval
+from chartreader.eval import rescore_table_run, run_eval, run_table_eval
 from chartreader.models import get_model
 from chartreader.reader import read_pdf
 from chartreader.report import render_report, render_text
@@ -42,6 +42,10 @@ def _build_parser() -> argparse.ArgumentParser:
     read_cmd.add_argument("--model", choices=("fake", "hf"), required=True)
     read_cmd.add_argument("--model-id", help="Hugging Face model id (hf backend).")
     read_cmd.add_argument("--out", required=True, help="HTML report path, e.g. report.html.")
+    rescore_cmd = commands.add_parser(
+        "rescore-table", help="Recompute the scores of a saved table run (no model needed)."
+    )
+    rescore_cmd.add_argument("run_dir", type=Path, help="Run folder, e.g. results/<run_id>.")
     return parser
 
 
@@ -64,6 +68,9 @@ def _run_read(args: argparse.Namespace, model_kwargs: dict) -> int:
 def main(argv: Optional[list[str]] = None) -> int:
     """Run the requested command and return a process exit code."""
     args = _build_parser().parse_args(argv)
+    if args.command == "rescore-table":
+        print(json.dumps(rescore_table_run(args.run_dir), indent=2))
+        return 0
 
     model_kwargs = {}
     if args.model_id:

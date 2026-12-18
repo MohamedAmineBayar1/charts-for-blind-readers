@@ -169,27 +169,68 @@ def run_table_eval(
 
     def record_for(example: ChartTableExample) -> dict:
         prediction = model.to_table(example.image)
-        scores = rms_scores(parse_table(prediction) or Table((), ()), example.table)
         return {
             "id": example.id,
             "prediction": prediction,
             "target": example.table.to_markdown(),
-            "precision": scores["precision"],
-            "recall": scores["recall"],
-            "f1": scores["f1"],
+            **_table_line_scores(prediction, example.table),
         }
 
     _run_pending(predictions_path, examples, done, record_for)
 
     scored = _load_predictions(predictions_path)
-    averages = mean_rms(scored.values())
-    return _save_metrics(
-        out_dir,
-        config,
-        {
-            "rms_precision": averages["precision"],
-            "rms_recall": averages["recall"],
-            "rms_f1": averages["f1"],
-            "n_scored": len(scored),
-        },
-    )
+    return _save_metrics(out_dir, config, _table_run_metrics(scored.values()))
+
+
+def _table_line_scores(prediction: str, target: Table) -> dict[str, float]:
+    """Per-chart scores: reference RMS precision/recall/F1 and the percent-insensitive F1."""
+    predicted = parse_table(prediction) or Table((), ())
+    strict = rms_scores(predicted, target)
+    loose = rms_scores(predicted, target, ignore_percent=True)
+    return {
+        "precision": strict["precision"],
+        "recall": strict["recall"],
+        "f1": strict["f1"],
+        "f1_pct_insensitive": loose["f1"],
+    }
+
+
+def _table_run_metrics(records: Iterable[dict]) -> dict:
+    """Average the per-chart scores of a table run into its metrics values."""
+    records = list(records)
+    averages = mean_rms(records)
+    loose = [record["f1_pct_insensitive"] for record in records]
+    return {
+        "rms_precision": averages["precision"],
+        "rms_recall": averages["recall"],
+        "rms_f1": averages["f1"],
+        "rms_f1_pct_insensitive": sum(loose) / len(loose) if loose else 0.0,
+        "n_scored": len(records),
+    }
+
+
+def rescore_table_run(out_dir: Path) -> dict:
+    """Recompute every score of a saved table run from its predictions; no model needed.
+
+    Rewrites predictions.jsonl and metrics.json. `git_commit` keeps the commit that produced
+    the predictions; `rescored_commit` records the code that computed the scores.
+    """
+    config = json.loads((out_dir / RUN_CONFIG).read_text(encoding="utf-8"))
+    if config.get("task") != TABLE:
+        raise ValueError(f"{out_dir} is not a table run")
+    predictions_path = out_dir / PREDICTIONS
+    records = _load_predictions(predictions_path)
+    for record in records.values():
+        target = parse_table(record["target"]) or Table((), ())
+        record.update(_table_line_scores(record["prediction"], target))
+    _write_jsonl(predictions_path, records)
+
+    old_metrics = json.loads((out_dir / METRICS).read_text(encoding="utf-8"))
+    metrics = {
+        **config,
+        "git_commit": old_metrics["git_commit"],
+        "rescored_commit": git_commit(),
+        **_table_run_metrics(records.values()),
+    }
+    (out_dir / METRICS).write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
+    return metrics

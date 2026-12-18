@@ -7,8 +7,11 @@ from pathlib import Path
 QA = "qa"
 TABLE = "table"
 QA_COLUMNS = ["Model", "Adapter", "Prompt", "Split", "N", "Relaxed acc. (%)", "Commit"]
-TABLE_COLUMNS = ["Model", "Adapter", "Prompt", "Split", "N", "Precision", "Recall", "F1", "Commit"]
-_RIGHT_ALIGNED = {"N", "Relaxed acc. (%)", "Precision", "Recall", "F1"}
+TABLE_COLUMNS = [
+    "Model", "Adapter", "Prompt", "Split", "N", "Precision", "Recall", "F1", "F1, % ignored",
+    "Commit",
+]
+_RIGHT_ALIGNED = {"N", "Relaxed acc. (%)", "Precision", "Recall", "F1", "F1, % ignored"}
 
 
 def _header(columns: list[str]) -> list[str]:
@@ -31,9 +34,11 @@ def _qa_row(row: dict) -> str:
 
 def _table_row(row: dict) -> str:
     """Render one chart-to-table run as a Markdown table row."""
+    loose = row.get("rms_f1_pct_insensitive")
+    loose_text = "n/a" if loose is None else f"{loose * 100:.1f}"
     return (f"| {row['model_id']} | {row['adapter_id'] or ''} | {row['prompt_version']} | "
             f"{row['split']} | {row['n_scored']} | {row['rms_precision'] * 100:.1f} | "
-            f"{row['rms_recall'] * 100:.1f} | {row['rms_f1'] * 100:.1f} | "
+            f"{row['rms_recall'] * 100:.1f} | {row['rms_f1'] * 100:.1f} | {loose_text} | "
             f"{row['git_commit'][:7]} |")
 
 

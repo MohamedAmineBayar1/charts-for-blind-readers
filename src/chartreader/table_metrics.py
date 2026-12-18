@@ -152,12 +152,28 @@ def _table_scores(target: Table, prediction: Table) -> tuple[float, float, float
     return precision, recall, 2 * precision * recall / (precision + recall)
 
 
-def rms_scores(pred: Table, target: Table) -> dict[str, float]:
+def _without_percent(table: Table) -> Table:
+    """Return the table with every '%' removed from its header and cells."""
+    return Table(
+        tuple(cell.replace("%", "") for cell in table.header),
+        tuple(tuple(cell.replace("%", "") for cell in row) for row in table.rows),
+    )
+
+
+def rms_scores(pred: Table, target: Table, ignore_percent: bool = False) -> dict[str, float]:
     """Score a predicted table against a target table with DePlot's RMS-F1.
 
     Returns precision, recall and F1 in [0, 1]. The prediction is tried as
     written and transposed; the orientation with the higher F1 is returned.
+
+    By default this is the reference metric, which reads '46%' as 0.46, so a
+    correct '46' scores 0 against a '46%' target. `ignore_percent=True` removes
+    '%' from both tables first: a diagnostic that separates reading the chart
+    from copying the target's number format (not part of the published metric).
     """
+    if ignore_percent:
+        pred = _without_percent(pred)
+        target = _without_percent(target)
     candidates = [
         _table_scores(target, _transposed(pred)),
         _table_scores(target, pred),

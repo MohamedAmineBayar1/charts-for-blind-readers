@@ -46,6 +46,20 @@ def test_number_formats_parse():
     assert rms_scores(prediction, target)["f1"] == 1.0
 
 
+def test_percent_sign_mismatch_is_strict_by_default():
+    """The reference reads '46%' as 0.46, so a correct '46' scores 0 unless percent is ignored."""
+    target = Table(("country", "yes"), (("Spain", "46%"),))
+    prediction = Table(("country", "yes"), (("Spain", "46"),))
+    assert rms_scores(prediction, target)["f1"] == 0.0
+    assert rms_scores(prediction, target, ignore_percent=True)["f1"] == 1.0
+
+
+def test_ignore_percent_keeps_other_errors():
+    target = Table(("country", "yes"), (("Spain", "46%"),))
+    prediction = Table(("country", "yes"), (("Spain", "80"),))
+    assert rms_scores(prediction, target, ignore_percent=True)["f1"] == 0.0
+
+
 def test_mean_rms_averages_scores():
     scores = [
         {"precision": 1.0, "recall": 1.0, "f1": 1.0},

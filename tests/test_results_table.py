@@ -66,5 +66,22 @@ def test_build_table_has_both_sections(tmp_path):
     assert "| Relaxed acc. (%) |" in lines[0]
     assert lines[2] == "| model-a |  | qa-v1 | test | 3 | 100.0 | 0123456 |"
     assert "**Chart-to-table (RMS-F1 %)**" in lines
-    assert "| Precision | Recall | F1 |" in lines[-3]
-    assert lines[-1] == "| model-b |  | table-v1 | test | 300 | 40.0 | 60.0 | 50.0 | 0123456 |"
+    assert "| Precision | Recall | F1 | F1, % ignored |" in lines[-3]
+    # No percent-insensitive score saved for this run: shown as "n/a", never invented.
+    assert lines[-1] == (
+        "| model-b |  | table-v1 | test | 300 | 40.0 | 60.0 | 50.0 | n/a | 0123456 |"
+    )
+
+
+def test_build_table_shows_percent_insensitive_f1(tmp_path):
+    _write_table_metrics(tmp_path / "table", "model-b", 0.5)
+    path = tmp_path / "table" / "metrics.json"
+    metrics = json.loads(path.read_text(encoding="utf-8"))
+    metrics["rms_f1_pct_insensitive"] = 0.55
+    path.write_text(json.dumps(metrics), encoding="utf-8")
+
+    lines = results_table.build_table(tmp_path).splitlines()
+
+    assert lines[-1] == (
+        "| model-b |  | table-v1 | test | 300 | 40.0 | 60.0 | 50.0 | 55.0 | 0123456 |"
+    )

@@ -7,7 +7,7 @@ import pytest
 from PIL import Image
 
 from chartreader.data import ChartQAExample, ChartTableExample
-from chartreader.eval import run_eval, run_table_eval
+from chartreader.eval import rescore_table_run, run_eval, run_table_eval
 from chartreader.models import FakeModel
 from chartreader.table import Table
 
@@ -137,3 +137,40 @@ def test_run_table_eval_scores_and_resumes(tmp_path):
     assert again["n_scored"] == 2
     assert again["rms_f1"] == pytest.approx(0.5)
     assert len(_lines(tmp_path)) == 2
+
+
+def test_run_table_eval_records_percent_insensitive_f1(tmp_path):
+    examples = _table_examples()[:1]
+    model = CountingTableModel("| a | b |\n|---|---|\n| x | 1% |")  # target has "1"
+
+    metrics = run_table_eval(model, examples, tmp_path, split="test", n=1, seed=0)
+
+    assert metrics["rms_f1"] == 0.0
+    assert metrics["rms_f1_pct_insensitive"] == 1.0
+    assert _lines(tmp_path)[0]["f1_pct_insensitive"] == 1.0
+
+
+def test_rescore_table_run_adds_missing_scores(tmp_path):
+    """Runs saved before the percent-insensitive score existed can be rescored offline."""
+    config = {
+        "model_id": "m", "adapter_id": None, "prompt_version": "table-v1",
+        "split": "test", "n": 1, "seed": 0, "task": "table",
+    }
+    (tmp_path / "run_config.json").write_text(json.dumps(config), encoding="utf-8")
+    line = {
+        "id": "c1",
+        "prediction": "| country | yes |\n|---|---|\n| Spain | 46 |",
+        "target": "| country | yes |\n| --- | --- |\n| Spain | 46% |",
+        "precision": 0.0, "recall": 0.0, "f1": 0.0,
+    }
+    (tmp_path / "predictions.jsonl").write_text(json.dumps(line) + "\n", encoding="utf-8")
+    old_metrics = {**config, "git_commit": "abc1234", "rms_f1": 0.0, "n_scored": 1}
+    (tmp_path / "metrics.json").write_text(json.dumps(old_metrics), encoding="utf-8")
+
+    metrics = rescore_table_run(tmp_path)
+
+    assert metrics["rms_f1"] == 0.0
+    assert metrics["rms_f1_pct_insensitive"] == 1.0
+    assert metrics["git_commit"] == "abc1234"  # the commit that produced the predictions
+    assert metrics["n_scored"] == 1
+    assert _lines(tmp_path)[0]["f1_pct_insensitive"] == 1.0
