@@ -43,6 +43,7 @@ def _build_parser() -> argparse.ArgumentParser:
     read_cmd.add_argument("pdf", type=Path, help="Input PDF file.")
     read_cmd.add_argument("--model", choices=("fake", "hf"), required=True)
     read_cmd.add_argument("--model-id", help="Hugging Face model id (hf backend).")
+    read_cmd.add_argument("--adapter-id", help="LoRA adapter id (hf backend).")
     read_cmd.add_argument("--out", required=True, help="HTML report path, e.g. report.html.")
     rescore_cmd = commands.add_parser(
         "rescore-table", help="Recompute the scores of a saved table run (no model needed)."
@@ -144,10 +145,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     model_kwargs = {}
     if args.model_id:
         model_kwargs["model_id"] = args.model_id
-    if args.command == "read":
-        return _run_read(args, model_kwargs)
     if args.adapter_id:
         model_kwargs["adapter_id"] = args.adapter_id
+    if args.command == "read":
+        return _run_read(args, model_kwargs)
 
     n = None if args.n == 0 else args.n
     is_table = args.command == "eval-table"

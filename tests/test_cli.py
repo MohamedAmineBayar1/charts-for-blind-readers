@@ -74,3 +74,26 @@ def test_cli_read_fake(tmp_path, capsys):
     assert "Chart 1 (page 1)" in text
     assert "a: x; b: 1" in text
     assert "1" in capsys.readouterr().out
+
+
+def test_cli_read_passes_adapter_id(tmp_path, monkeypatch):
+    seen = {}
+
+    def fake_get_model(name, **kwargs):
+        seen.update(kwargs)
+        return chartreader.models.get_model("fake")
+
+    monkeypatch.setattr(chartreader.cli, "get_model", fake_get_model)
+    pdf_path = tmp_path / "empty.pdf"
+    doc = pymupdf.open()
+    doc.new_page()
+    doc.save(pdf_path)
+    doc.close()
+
+    code = chartreader.cli.main(
+        ["read", str(pdf_path), "--model", "hf", "--adapter-id", "/adapters/x/adapter",
+         "--out", str(tmp_path / "r.html")]
+    )
+
+    assert code == 0
+    assert seen == {"adapter_id": "/adapters/x/adapter"}

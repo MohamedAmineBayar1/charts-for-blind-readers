@@ -7,6 +7,11 @@ Usage (needs the Modal CLI and a Modal token; Modal is not a project dependency)
     modal run --detach scripts/modal_eval.py --run-id qwen3vl2b-zeroshot-table300 --task table --n 300
     modal run scripts/modal_eval.py --task read --pdf examples/demo.pdf
 
+With a LoRA adapter trained by scripts/modal_train.py (read from the chartreader-adapters volume):
+
+    modal run --detach scripts/modal_eval.py --run-id qwen3vl2b-lora-v1-full --n 0 --adapter lora-v1
+    modal run scripts/modal_eval.py --task read --pdf examples/demo.pdf --adapter lora-v1
+
 `--task read` writes <pdf stem>-report.html and .txt next to the input PDF.
 
 With --detach the GPU job keeps running if the local command stops; fetch the run folder with
@@ -35,6 +40,7 @@ image = (
 )
 runs = modal.Volume.from_name("chartreader-runs", create_if_missing=True)
 hf_cache = modal.Volume.from_name("chartreader-hf-cache", create_if_missing=True)
+adapters = modal.Volume.from_name("chartreader-adapters", create_if_missing=True)
 app = modal.App("chartreader-eval", image=image)
 
 
@@ -42,9 +48,11 @@ app = modal.App("chartreader-eval", image=image)
     # L4 runs bf16 natively; on a T4 (no bf16) Qwen3-VL-2B took ~17 s per question.
     gpu="L4",
     timeout=4 * 60 * 60,
-    volumes={"/runs": runs, "/root/.cache/huggingface": hf_cache},
+    volumes={"/runs": runs, "/root/.cache/huggingface": hf_cache, "/adapters": adapters},
 )
-def evaluate(run_id: str, n: int, seed: int, commit: str, task: str = "qa") -> dict[str, str]:
+def evaluate(
+    run_id: str, n: int, seed: int, commit: str, task: str = "qa", adapter: str = ""
+) -> dict[str, str]:
     """Clone the repo at `commit`, run the eval into /runs/<run_id>, return its files."""
     if task not in ("qa", "table"):
         raise ValueError(f"Unknown task: {task!r} (expected 'qa' or 'table')")
@@ -55,7 +63,7 @@ def evaluate(run_id: str, n: int, seed: int, commit: str, task: str = "qa") -> d
     try:
         _run(
             "chartreader", command, "--model", "hf", "--n", str(n), "--seed", str(seed),
-            "--out", out_dir, cwd="/repo",
+            "--out", out_dir, *_adapter_args(adapter), cwd="/repo",
         )
     finally:
         runs.commit()
@@ -73,6 +81,16 @@ def _run(*cmd: str, cwd: str | None = None) -> None:
     subprocess.run(cmd, check=True, cwd=cwd)
 
 
+def _adapter_args(adapter: str) -> list[str]:
+    """CLI options loading /adapters/<adapter>/adapter, or none for the base model."""
+    if not adapter:
+        return []
+    path = f"/adapters/{adapter}/adapter"
+    if not pathlib.Path(path, "adapter_config.json").exists():
+        raise FileNotFoundError(f"No adapter at {path} on the chartreader-adapters volume")
+    return ["--adapter-id", path]
+
+
 def _install_repo(commit: str) -> None:
     """Clone the public repo at `commit` into /repo and install the package."""
     _run("nvidia-smi", "--query-gpu=name,memory.total", "--format=csv")
@@ -82,14 +100,19 @@ def _install_repo(commit: str) -> None:
     _run("pip", "install", "-q", "--no-deps", "-e", "/repo")
 
 
-@app.function(gpu="L4", timeout=60 * 60, volumes={"/root/.cache/huggingface": hf_cache})
-def read(pdf_bytes: bytes, commit: str) -> dict[str, str]:
+@app.function(
+    gpu="L4", timeout=60 * 60, volumes={"/root/.cache/huggingface": hf_cache, "/adapters": adapters}
+)
+def read(pdf_bytes: bytes, commit: str, adapter: str = "") -> dict[str, str]:
     """Run `chartreader read` on the given PDF; return the HTML and text reports."""
     _install_repo(commit)
     pdf = pathlib.Path("/tmp/input.pdf")
     pdf.write_bytes(pdf_bytes)
     try:
-        _run("chartreader", "read", str(pdf), "--model", "hf", "--out", "/tmp/report.html")
+        _run(
+            "chartreader", "read", str(pdf), "--model", "hf", "--out", "/tmp/report.html",
+            *_adapter_args(adapter),
+        )
     finally:
         hf_cache.commit()
     return {
@@ -106,21 +129,23 @@ def main(
     commit: str = "main",
     task: str = "qa",
     pdf: str = "",
+    adapter: str = "",
 ) -> None:
     """Run remotely, then write the returned files locally."""
     if task == "read":
         if not pdf:
             raise SystemExit("--task read needs --pdf PATH")
         source = pathlib.Path(pdf).resolve()
-        reports = read.remote(source.read_bytes(), commit)
+        reports = read.remote(source.read_bytes(), commit, adapter)
+        tag = f"-{adapter}" if adapter else ""
         for suffix, text in reports.items():
-            target = source.with_name(f"{source.stem}-report.{suffix}")
+            target = source.with_name(f"{source.stem}-report{tag}.{suffix}")
             target.write_text(text, encoding="utf-8")
             print(f"Wrote {target}")
         return
     if not run_id:
         raise SystemExit("--run-id is required for eval tasks")
-    files = evaluate.remote(run_id, n, seed, commit, task)
+    files = evaluate.remote(run_id, n, seed, commit, task, adapter)
     out_dir = pathlib.Path(__file__).resolve().parents[1] / "results" / run_id
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, text in files.items():
