@@ -1,0 +1,16 @@
+{
+  "model_id": "Qwen/Qwen3-VL-2B-Instruct",
+  "adapter_id": null,
+  "prompt_version": "table-v1",
+  "split": "test",
+  "n": 300,
+  "seed": 0,
+  "task": "table",
+  "git_commit": "df883fb24274db4753dc8ae9e0443870c05f5248",
+  "rescored_commit": "56266dabb7cfb034dcf7dfcb667d2c738ddcc197",
+  "rms_precision": 0.6751664139304864,
+  "rms_recall": 0.6471345428328067,
+  "rms_f1": 0.6483202745067238,
+  "rms_f1_pct_insensitive": 0.7013057465238443,
+  "n_scored": 300
+}

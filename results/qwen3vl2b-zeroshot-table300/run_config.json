@@ -1,0 +1,9 @@
+{
+  "model_id": "Qwen/Qwen3-VL-2B-Instruct",
+  "adapter_id": null,
+  "prompt_version": "table-v1",
+  "split": "test",
+  "n": 300,
+  "seed": 0,
+  "task": "table"
+}
