@@ -1,0 +1,72 @@
+"""Run `chartreader eval` on a Modal cloud GPU and copy the run folder back into results/.
+
+Usage (needs the Modal CLI and a Modal token; Modal is not a project dependency):
+
+    modal run scripts/modal_eval.py --run-id qwen3vl2b-zeroshot-500 --n 500
+    modal run scripts/modal_eval.py --run-id qwen3vl2b-zeroshot-full --n 0
+
+The GPU worker clones the public repo at the given commit (default: origin/main), so the
+`git_commit` recorded in metrics.json always points at public code. Runs resume: the run folder
+lives on a Modal volume, so a re-run with the same --run-id skips answered questions.
+"""
+
+from __future__ import annotations
+
+import pathlib
+
+import modal
+
+REPO_URL = "https://github.com/MohamedAmineBayar1/charts-for-blind-readers.git"
+
+image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .apt_install("git")
+    .pip_install("torch", "torchvision", "transformers>=4.57", "accelerate", "datasets", "pillow")
+)
+runs = modal.Volume.from_name("chartreader-runs", create_if_missing=True)
+hf_cache = modal.Volume.from_name("chartreader-hf-cache", create_if_missing=True)
+app = modal.App("chartreader-eval", image=image)
+
+
+@app.function(
+    gpu="T4",
+    timeout=4 * 60 * 60,
+    volumes={"/runs": runs, "/root/.cache/huggingface": hf_cache},
+)
+def evaluate(run_id: str, n: int, seed: int, commit: str) -> dict[str, str]:
+    """Clone the repo at `commit`, run the eval into /runs/<run_id>, return its files."""
+    import subprocess
+
+    def run(*cmd: str, cwd: str | None = None) -> None:
+        print("$", " ".join(cmd), flush=True)
+        subprocess.run(cmd, check=True, cwd=cwd)
+
+    run("nvidia-smi", "--query-gpu=name,memory.total", "--format=csv")
+    run("git", "clone", "-q", REPO_URL, "/repo")
+    run("git", "checkout", "-q", commit, cwd="/repo")
+    run("git", "log", "--oneline", "-1", cwd="/repo")
+    run("pip", "install", "-q", "--no-deps", "-e", "/repo")
+
+    out_dir = f"/runs/{run_id}"
+    try:
+        run(
+            "chartreader", "eval", "--model", "hf", "--n", str(n), "--seed", str(seed),
+            "--out", out_dir, cwd="/repo",
+        )
+    finally:
+        runs.commit()
+        hf_cache.commit()
+
+    folder = pathlib.Path(out_dir)
+    return {path.name: path.read_text(encoding="utf-8") for path in folder.iterdir()}
+
+
+@app.local_entrypoint()
+def main(run_id: str, n: int = 500, seed: int = 0, commit: str = "main") -> None:
+    """Run remotely, then write the returned files to results/<run_id>/ locally."""
+    files = evaluate.remote(run_id, n, seed, commit)
+    out_dir = pathlib.Path(__file__).resolve().parents[1] / "results" / run_id
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for name, text in files.items():
+        (out_dir / name).write_text(text, encoding="utf-8")
+    print(files.get("metrics.json", "no metrics.json returned"))
