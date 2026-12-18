@@ -5,15 +5,19 @@ from __future__ import annotations
 import json
 import subprocess
 from pathlib import Path
-from typing import Optional
+from typing import Any, Callable, Iterable, Optional
 
-from chartreader.data import ChartQAExample
+from chartreader.data import ChartQAExample, ChartTableExample
 from chartreader.metrics import relaxed_match
-from chartreader.models.base import PROMPT_VERSION, ChartModel
+from chartreader.models.base import PROMPT_VERSION, TABLE_PROMPT_VERSION, ChartModel
+from chartreader.table import Table, parse_table
+from chartreader.table_metrics import mean_rms, rms_scores
 
 PREDICTIONS = "predictions.jsonl"
 RUN_CONFIG = "run_config.json"
 METRICS = "metrics.json"
+QA = "qa"
+TABLE = "table"
 
 
 def git_commit() -> str:
@@ -31,6 +35,7 @@ def _check_config(out_dir: Path, config: dict) -> None:
     path = out_dir / RUN_CONFIG
     if path.exists():
         existing = json.loads(path.read_text(encoding="utf-8"))
+        existing.setdefault("task", QA)  # run folders written before tasks were recorded
         if existing != config:
             raise ValueError(
                 f"{out_dir} holds a different run ({existing}); use a new --out folder."
@@ -60,6 +65,58 @@ def _write_jsonl(path: Path, records: dict[str, dict]) -> None:
             stream.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
+def _run_config(
+    model: ChartModel,
+    prompt_version: str,
+    task: str,
+    split: str,
+    n: Optional[int],
+    seed: int,
+) -> dict:
+    """Return the run settings stored in run_config.json and metrics.json."""
+    return {
+        "model_id": model.model_id,
+        "adapter_id": model.adapter_id,
+        "prompt_version": prompt_version,
+        "split": split,
+        "n": n,
+        "seed": seed,
+        "task": task,
+    }
+
+
+def _prepare_run(out_dir: Path, config: dict) -> tuple[Path, dict[str, dict]]:
+    """Check the run folder, drop any truncated line and return the saved records."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    _check_config(out_dir, config)
+    predictions_path = out_dir / PREDICTIONS
+    done = _load_predictions(predictions_path)
+    _write_jsonl(predictions_path, done)  # rewrite without any truncated line
+    return predictions_path, done
+
+
+def _run_pending(
+    predictions_path: Path,
+    examples: Iterable[Any],
+    done: dict[str, dict],
+    record_for: Callable[[Any], dict],
+) -> None:
+    """Score each example not yet in `done`, appending every record and flushing it."""
+    with predictions_path.open("a", encoding="utf-8") as stream:
+        for example in examples:
+            if example.id in done:
+                continue
+            stream.write(json.dumps(record_for(example), ensure_ascii=False) + "\n")
+            stream.flush()
+
+
+def _save_metrics(out_dir: Path, config: dict, values: dict) -> dict:
+    """Write metrics.json from the run config, git commit and computed values."""
+    metrics = {**config, "git_commit": git_commit(), **values}
+    (out_dir / METRICS).write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
+    return metrics
+
+
 def run_eval(
     model: ChartModel,
     examples: list[ChartQAExample],
@@ -70,43 +127,69 @@ def run_eval(
     seed: int,
 ) -> dict:
     """Score `model` on `examples`, resuming from `out_dir`; return and save the metrics."""
-    out_dir.mkdir(parents=True, exist_ok=True)
-    config = {
-        "model_id": model.model_id,
-        "adapter_id": model.adapter_id,
-        "prompt_version": PROMPT_VERSION,
-        "split": split,
-        "n": n,
-        "seed": seed,
-    }
-    _check_config(out_dir, config)
+    config = _run_config(model, PROMPT_VERSION, QA, split, n, seed)
+    predictions_path, done = _prepare_run(out_dir, config)
 
-    predictions_path = out_dir / PREDICTIONS
-    done = _load_predictions(predictions_path)
-    _write_jsonl(predictions_path, done)  # rewrite without any truncated line
+    def record_for(example: ChartQAExample) -> dict:
+        prediction = model.answer(example.image, example.question)
+        return {
+            "id": example.id,
+            "question": example.question,
+            "answer": example.answer,
+            "prediction": prediction,
+            "correct": relaxed_match(prediction, example.answer),
+        }
 
-    with predictions_path.open("a", encoding="utf-8") as stream:
-        for example in examples:
-            if example.id in done:
-                continue
-            prediction = model.answer(example.image, example.question)
-            record = {
-                "id": example.id,
-                "question": example.question,
-                "answer": example.answer,
-                "prediction": prediction,
-                "correct": relaxed_match(prediction, example.answer),
-            }
-            stream.write(json.dumps(record, ensure_ascii=False) + "\n")
-            stream.flush()
+    _run_pending(predictions_path, examples, done, record_for)
 
     scored = _load_predictions(predictions_path)
     n_correct = sum(bool(record["correct"]) for record in scored.values())
-    metrics = {
-        **config,
-        "git_commit": git_commit(),
-        "relaxed_accuracy": n_correct / len(scored) if scored else 0.0,
-        "n_scored": len(scored),
-    }
-    (out_dir / METRICS).write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
-    return metrics
+    return _save_metrics(
+        out_dir,
+        config,
+        {
+            "relaxed_accuracy": n_correct / len(scored) if scored else 0.0,
+            "n_scored": len(scored),
+        },
+    )
+
+
+def run_table_eval(
+    model: ChartModel,
+    examples: list[ChartTableExample],
+    out_dir: Path,
+    *,
+    split: str,
+    n: Optional[int],
+    seed: int,
+) -> dict:
+    """Score chart-to-table extraction with RMS-F1, resuming from `out_dir`."""
+    config = _run_config(model, TABLE_PROMPT_VERSION, TABLE, split, n, seed)
+    predictions_path, done = _prepare_run(out_dir, config)
+
+    def record_for(example: ChartTableExample) -> dict:
+        prediction = model.to_table(example.image)
+        scores = rms_scores(parse_table(prediction) or Table((), ()), example.table)
+        return {
+            "id": example.id,
+            "prediction": prediction,
+            "target": example.table.to_markdown(),
+            "precision": scores["precision"],
+            "recall": scores["recall"],
+            "f1": scores["f1"],
+        }
+
+    _run_pending(predictions_path, examples, done, record_for)
+
+    scored = _load_predictions(predictions_path)
+    averages = mean_rms(scored.values())
+    return _save_metrics(
+        out_dir,
+        config,
+        {
+            "rms_precision": averages["precision"],
+            "rms_recall": averages["recall"],
+            "rms_f1": averages["f1"],
+            "n_scored": len(scored),
+        },
+    )

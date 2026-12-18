@@ -1,13 +1,15 @@
 """Tests for the resumable eval runner."""
 
+import io
 import json
 
 import pytest
 from PIL import Image
 
-from chartreader.data import ChartQAExample
-from chartreader.eval import run_eval
+from chartreader.data import ChartQAExample, ChartTableExample
+from chartreader.eval import run_eval, run_table_eval
 from chartreader.models import FakeModel
+from chartreader.table import Table
 
 
 def _examples(count: int = 3) -> list[ChartQAExample]:
@@ -75,3 +77,63 @@ def test_run_eval_refuses_mismatched_config(tmp_path):
     run_eval(FakeModel(), _examples(), tmp_path, split="test", n=3, seed=0)
     with pytest.raises(ValueError):
         run_eval(FakeModel(), _examples(), tmp_path, split="test", n=3, seed=1)
+
+
+def test_run_eval_records_qa_task(tmp_path):
+    metrics = run_eval(FakeModel(), _examples(1), tmp_path, split="test", n=3, seed=0)
+    saved = json.loads((tmp_path / "run_config.json").read_text(encoding="utf-8"))
+    assert metrics["task"] == "qa"
+    assert saved["task"] == "qa"
+
+
+def _table_examples() -> list[ChartTableExample]:
+    buffer = io.BytesIO()
+    Image.new("RGB", (4, 4)).save(buffer, format="PNG")
+    png = buffer.getvalue()
+    tables = [
+        Table(("a", "b"), (("x", "1"),)),
+        Table(("c", "d"), (("y", "2"),)),
+    ]
+    return [ChartTableExample(f"chart-{i}", png, table) for i, table in enumerate(tables)]
+
+
+class CountingTableModel(FakeModel):
+    """Fake model that counts table extractions."""
+
+    def __init__(self, table_text: str) -> None:
+        super().__init__(table_text=table_text)
+        self.calls = 0
+
+    def to_table(self, image):
+        self.calls += 1
+        return super().to_table(image)
+
+
+def test_run_table_eval_scores_and_resumes(tmp_path):
+    examples = _table_examples()
+    target = examples[0].table
+
+    model = CountingTableModel(target.to_markdown())
+    metrics = run_table_eval(model, examples, tmp_path, split="test", n=2, seed=0)
+
+    assert model.calls == 2
+    assert metrics["task"] == "table"
+    assert metrics["prompt_version"] == "table-v1"
+    assert metrics["rms_f1"] == pytest.approx(0.5)
+    assert metrics["rms_precision"] == pytest.approx(0.5)
+    assert metrics["rms_recall"] == pytest.approx(0.5)
+    records = _lines(tmp_path)
+    assert [record["prediction"] for record in records] == [target.to_markdown()] * 2
+    assert records[0]["target"] == target.to_markdown()
+    assert [record["f1"] for record in records] == [1.0, 0.0]
+    assert (records[0]["precision"], records[0]["recall"]) == (1.0, 1.0)
+
+    with (tmp_path / "predictions.jsonl").open("a", encoding="utf-8") as stream:
+        stream.write('{"id": "chart-2", "pred')
+    resumed = CountingTableModel(target.to_markdown())
+    again = run_table_eval(resumed, examples, tmp_path, split="test", n=2, seed=0)
+
+    assert resumed.calls == 0
+    assert again["n_scored"] == 2
+    assert again["rms_f1"] == pytest.approx(0.5)
+    assert len(_lines(tmp_path)) == 2

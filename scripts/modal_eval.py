@@ -1,9 +1,10 @@
-"""Run `chartreader eval` on a Modal cloud GPU and copy the run folder back into results/.
+"""Run `chartreader eval` or `eval-table` on a Modal cloud GPU and copy the run folder back.
 
 Usage (needs the Modal CLI and a Modal token; Modal is not a project dependency):
 
     modal run --detach scripts/modal_eval.py --run-id qwen3vl2b-zeroshot-500 --n 500
     modal run --detach scripts/modal_eval.py --run-id qwen3vl2b-zeroshot-full --n 0
+    modal run --detach scripts/modal_eval.py --run-id qwen3vl2b-zeroshot-table300 --task table --n 300
 
 With --detach the GPU job keeps running if the local command stops; fetch the run folder with
 `modal volume get chartreader-runs <run-id> results/`.
@@ -24,7 +25,9 @@ REPO_URL = "https://github.com/MohamedAmineBayar1/charts-for-blind-readers.git"
 image = (
     modal.Image.debian_slim(python_version="3.11")
     .apt_install("git")
-    .pip_install("torch", "torchvision", "transformers>=4.57", "accelerate", "datasets", "pillow")
+    .pip_install(
+        "torch", "torchvision", "transformers>=4.57", "accelerate", "datasets", "pillow", "scipy"
+    )
 )
 runs = modal.Volume.from_name("chartreader-runs", create_if_missing=True)
 hf_cache = modal.Volume.from_name("chartreader-hf-cache", create_if_missing=True)
@@ -37,9 +40,12 @@ app = modal.App("chartreader-eval", image=image)
     timeout=4 * 60 * 60,
     volumes={"/runs": runs, "/root/.cache/huggingface": hf_cache},
 )
-def evaluate(run_id: str, n: int, seed: int, commit: str) -> dict[str, str]:
+def evaluate(run_id: str, n: int, seed: int, commit: str, task: str = "qa") -> dict[str, str]:
     """Clone the repo at `commit`, run the eval into /runs/<run_id>, return its files."""
     import subprocess
+
+    if task not in ("qa", "table"):
+        raise ValueError(f"Unknown task: {task!r} (expected 'qa' or 'table')")
 
     def run(*cmd: str, cwd: str | None = None) -> None:
         print("$", " ".join(cmd), flush=True)
@@ -52,9 +58,10 @@ def evaluate(run_id: str, n: int, seed: int, commit: str) -> dict[str, str]:
     run("pip", "install", "-q", "--no-deps", "-e", "/repo")
 
     out_dir = f"/runs/{run_id}"
+    command = "eval-table" if task == "table" else "eval"
     try:
         run(
-            "chartreader", "eval", "--model", "hf", "--n", str(n), "--seed", str(seed),
+            "chartreader", command, "--model", "hf", "--n", str(n), "--seed", str(seed),
             "--out", out_dir, cwd="/repo",
         )
     finally:
@@ -66,9 +73,15 @@ def evaluate(run_id: str, n: int, seed: int, commit: str) -> dict[str, str]:
 
 
 @app.local_entrypoint()
-def main(run_id: str, n: int = 500, seed: int = 0, commit: str = "main") -> None:
+def main(
+    run_id: str,
+    n: int = 500,
+    seed: int = 0,
+    commit: str = "main",
+    task: str = "qa",
+) -> None:
     """Run remotely, then write the returned files to results/<run_id>/ locally."""
-    files = evaluate.remote(run_id, n, seed, commit)
+    files = evaluate.remote(run_id, n, seed, commit, task)
     out_dir = pathlib.Path(__file__).resolve().parents[1] / "results" / run_id
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, text in files.items():

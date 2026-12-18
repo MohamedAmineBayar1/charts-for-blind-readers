@@ -36,3 +36,35 @@ def test_build_table(tmp_path):
     assert lines[2].startswith("| model-a |")
     assert "| 66.7 |" in lines[3]
     assert "| 0123456 |" in lines[3]
+
+
+def _write_table_metrics(folder: Path, model_id: str, f1: float) -> None:
+    folder.mkdir()
+    metrics = {
+        "model_id": model_id,
+        "adapter_id": None,
+        "prompt_version": "table-v1",
+        "split": "test",
+        "n": 300,
+        "seed": 0,
+        "git_commit": "0123456789abcdef",
+        "task": "table",
+        "rms_precision": 0.4,
+        "rms_recall": 0.6,
+        "rms_f1": f1,
+        "n_scored": 300,
+    }
+    (folder / "metrics.json").write_text(json.dumps(metrics), encoding="utf-8")
+
+
+def test_build_table_has_both_sections(tmp_path):
+    _write_metrics(tmp_path / "qa", "model-a", 1.0)  # no task key: counts as qa
+    _write_table_metrics(tmp_path / "table", "model-b", 0.5)
+
+    lines = results_table.build_table(tmp_path).splitlines()
+
+    assert "| Relaxed acc. (%) |" in lines[0]
+    assert lines[2] == "| model-a |  | qa-v1 | test | 3 | 100.0 | 0123456 |"
+    assert "**Chart-to-table (RMS-F1 %)**" in lines
+    assert "| Precision | Recall | F1 |" in lines[-3]
+    assert lines[-1] == "| model-b |  | table-v1 | test | 300 | 40.0 | 60.0 | 50.0 | 0123456 |"
