@@ -1,0 +1,42 @@
+Chart 1 (page 1)
+
+The chart shows the production of a product in million metric tons from 1990 to 2019. The production started at 400 million metric tons in 1990 and steadily increased each year, reaching a peak of 870 million metric tons in 2019. The lowest production was in 1990, and the highest was in 2019.
+
+Year: 1990; Production in million metric tons: 400
+Year: 2000; Production in million metric tons: 570
+Year: 2001; Production in million metric tons: 580
+Year: 2002; Production in million metric tons: 590
+Year: 2003; Production in million metric tons: 600
+Year: 2004; Production in million metric tons: 610
+Year: 2005; Production in million metric tons: 620
+Year: 2006; Production in million metric tons: 630
+Year: 2007; Production in million metric tons: 640
+Year: 2008; Production in million metric tons: 650
+Year: 2009; Production in million metric tons: 660
+Year: 2010; Production in million metric tons: 670
+Year: 2011; Production in million metric tons: 680
+Year: 2012; Production in million metric tons: 690
+Year: 2013; Production in million metric tons: 700
+Year: 2014; Production in million metric tons: 710
+Year: 2015; Production in million metric tons: 720
+Year: 2016; Production in million metric tons: 730
+Year: 2017; Production in million metric tons: 740
+Year: 2018; Production in million metric tons: 750
+Year: 2019; Production in million metric tons: 870
+
+Chart 2 (page 1)
+
+The chart shows the percentage of children who are wasted in five countries in 2010. Haiti had the highest rate at 6.12%, followed by Morocco at 5.11% and Libya at 5.32%. Lebanon had the lowest rate at 4.5%, while Colombia had the lowest at 1.45%.
+
+Haiti: 6.12%; Libya: 5.32%; Morocco: 5.11%; Lebanon: 4.5%; Colombia: 1.45%
+
+Chart 3 (page 2)
+
+The chart shows a trend where the values go up from January to March, then decrease from April to June. The highest value is 160 in March, and the lowest is 90 in June.
+
+Month: Jan; Value: 120
+Month: Feb; Value: 135
+Month: Mar; Value: 160
+Month: Apr; Value: 150
+Month: May; Value: 96
+Month: Jun; Value: 90
