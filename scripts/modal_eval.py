@@ -46,7 +46,8 @@ app = modal.App("chartreader-eval", image=image)
 
 @app.function(
     # L4 runs bf16 natively; on a T4 (no bf16) Qwen3-VL-2B took ~17 s per question.
-    gpu="L4",
+    # A10G (bf16) only when no L4 is free; the run folder's gpu.txt records the GPU used.
+    gpu=["L4", "A10G"],
     timeout=4 * 60 * 60,
     volumes={"/runs": runs, "/root/.cache/huggingface": hf_cache, "/adapters": adapters},
 )
@@ -59,6 +60,15 @@ def evaluate(
     _install_repo(commit)
 
     out_dir = f"/runs/{run_id}"
+    import subprocess
+
+    gpu = subprocess.run(
+        ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    pathlib.Path(out_dir).mkdir(parents=True, exist_ok=True)
+    with open(f"{out_dir}/gpu.txt", "a", encoding="utf-8") as stream:
+        stream.write(gpu + "\n")  # one line per (re)start
     command = "eval-table" if task == "table" else "eval"
     try:
         _run(
@@ -130,6 +140,7 @@ def main(
     task: str = "qa",
     pdf: str = "",
     adapter: str = "",
+    spawn: bool = False,
 ) -> None:
     """Run remotely, then write the returned files locally."""
     if task == "read":
@@ -145,6 +156,13 @@ def main(
         return
     if not run_id:
         raise SystemExit("--run-id is required for eval tasks")
+    if spawn:
+        # With --detach the spawned job outlives the local client (a blocking .remote() call
+        # is cancelled when the client is killed). Fetch the results from the volume later.
+        call = evaluate.spawn(run_id, n, seed, commit, task, adapter)
+        print(f"Spawned {call.object_id}; when done: "
+              f"modal volume get chartreader-runs {run_id} results/")
+        return
     files = evaluate.remote(run_id, n, seed, commit, task, adapter)
     out_dir = pathlib.Path(__file__).resolve().parents[1] / "results" / run_id
     out_dir.mkdir(parents=True, exist_ok=True)
