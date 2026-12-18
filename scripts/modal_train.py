@@ -88,7 +88,8 @@ for row, example in enumerate(examples):
 
 
 @app.function(
-    gpu="L4",
+    # L4 first (cheapest with bf16); A10G (24 GB, bf16) when no L4 is free.
+    gpu=["L4", "A10G"],
     timeout=12 * 60 * 60,
     volumes={"/adapters": adapters, "/root/.cache/huggingface": hf_cache},
 )
