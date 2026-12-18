@@ -9,7 +9,10 @@ from chartreader.table import Table
 PROMPT_VERSION = "qa-v1"
 TABLE_PROMPT_VERSION = "table-v1"
 SUMMARY_PROMPT_VERSION = "summary-v1"
-CHARTCHECK_PROMPT_VERSION = "chartcheck-v1"
+CHARTCHECK_PROMPT_VERSION = "chartcheck-v2"
+# v1 listed chart types "(bar, line, ...)"; Qwen3-VL-2B then replied with the type ("bar")
+# instead of yes/no, so real charts were dropped. Replies naming a chart type count as yes.
+_CHART_WORDS = ("yes", "bar", "line", "pie", "scatter", "area", "chart", "graph", "histogram")
 
 
 def qa_prompt(question: str) -> str:
@@ -39,7 +42,16 @@ def summary_prompt(table_markdown: str | None = None) -> str:
 
 def chartcheck_prompt() -> str:
     """Build the versioned yes/no prompt that keeps only real data charts."""
-    return "Is this image a data chart or graph (bar, line, pie, scatter, area)? Answer yes or no."
+    return (
+        "Does this image show a chart or graph that plots data values? "
+        "Reply with one word: yes or no."
+    )
+
+
+def is_chart_reply(reply: str) -> bool:
+    """Interpret a chart-check reply: 'yes', or a chart type such as 'bar', means a chart."""
+    words = reply.strip().lower().replace(".", " ").replace(",", " ").split()
+    return bool(words) and words[0] in _CHART_WORDS
 
 
 class ChartModel(Protocol):

@@ -6,7 +6,13 @@ from typing import Any, Optional
 
 from PIL import Image
 
-from chartreader.models.base import chartcheck_prompt, qa_prompt, summary_prompt, table_prompt
+from chartreader.models.base import (
+    chartcheck_prompt,
+    is_chart_reply,
+    qa_prompt,
+    summary_prompt,
+    table_prompt,
+)
 from chartreader.table import Table
 
 DEFAULT_MODEL_ID = "Qwen/Qwen3-VL-2B-Instruct"
@@ -86,7 +92,7 @@ class HFModel:
     def is_chart(self, image: Image.Image) -> bool:
         """Return whether the model replies 'yes' to the chart check prompt."""
         reply = self._generate(image, chartcheck_prompt(), CHARTCHECK_TOKENS)
-        return reply.lower().startswith("yes")
+        return is_chart_reply(reply)
 
     def to_table(self, image: Image.Image) -> str:
         """Return the model's raw Markdown table text for the chart."""
