@@ -77,6 +77,17 @@ def _concatenate(values: list[Any]) -> list[Any]:
     return combined
 
 
+def _is_per_token(value: Any, sequence_length: int) -> bool:
+    """Whether a processor output holds one value per token of a single sequence."""
+    return (
+        isinstance(value, list)
+        and len(value) == 1
+        and isinstance(value[0], list)
+        and len(value[0]) == sequence_length
+        and sequence_length > 1
+    )
+
+
 class SFTCollator:
     """Tokenize SFT examples into padded batches with masked prompt labels."""
 
@@ -100,6 +111,7 @@ class SFTCollator:
         labels: list[list[int]] = []
         extra_keys: set[str] = set()
         extra_values: dict[str, list[Any]] = {}
+        per_token: dict[str, list[list[int]]] = {}
         for example in batch:
             prompt_chat = self.processor.apply_chat_template(
                 chat_messages(example.prompt, None),
@@ -142,8 +154,15 @@ class SFTCollator:
             for key, value in full_inputs.items():
                 if key in ("input_ids", "attention_mask"):
                     continue
+                plain = _as_plain(value)
+                if _is_per_token(plain, len(full_ids)):
+                    # One value per token (e.g. Qwen's mm_token_type_ids): follow the
+                    # truncated sequence; appended end tokens are text, so they get 0.
+                    row = list(plain[0][: len(input_ids)])
+                    per_token.setdefault(key, []).append(row + [0] * (len(input_ids) - len(row)))
+                    continue
                 extra_keys.add(key)
-                extra_values.setdefault(key, []).append(_as_plain(value))
+                extra_values.setdefault(key, []).append(plain)
         max_length = max(len(ids) for ids in sequences)
         padded_ids: list[list[int]] = []
         padded_labels: list[list[int]] = []
@@ -158,6 +177,8 @@ class SFTCollator:
             "attention_mask": attention_mask,
             "labels": padded_labels,
         }
+        for key in sorted(per_token):
+            result[key] = [row + [0] * (max_length - len(row)) for row in per_token[key]]
         for key in sorted(extra_keys):
             result[key] = _concatenate(extra_values[key])
         return self._maybe_tensors(result)

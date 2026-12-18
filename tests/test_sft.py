@@ -191,3 +191,26 @@ def test_collator_rejects_prompt_that_is_not_a_prefix():
     collator = SFTCollator(MismatchedProcessor(), return_tensors=False)
     with pytest.raises(ValueError, match="prefix"):
         collator([FakeExample("Q", "42", Image.new("RGB", (2, 3)))])
+
+
+class TokenTypeProcessor(QwenLikeProcessor):
+    """Also returns a per-token key, like Qwen3-VL's mm_token_type_ids (1 = image token)."""
+
+    def __call__(self, text, images=None, return_tensors=None):
+        result = super().__call__(text, images, return_tensors)
+        ids = result["input_ids"][0]
+        result["mm_token_type_ids"] = [[1 if token == 1 else 0 for token in ids]]
+        return result
+
+
+def test_collator_pads_per_token_keys_with_the_sequence():
+    collator = SFTCollator(TokenTypeProcessor(), max_target_tokens=2, return_tensors=False)
+    batch = [
+        FakeExample("Q", "4242", Image.new("RGB", (2, 3))),
+        FakeExample("Q", "", Image.new("RGB", (2, 3))),
+    ]
+    output = collator(batch)
+    for row, ids in zip(output["mm_token_type_ids"], output["input_ids"]):
+        assert len(row) == len(ids)
+        assert row == [1 if token == 1 else 0 for token in ids]
+    assert output["pixel_values"] == [[2, 3], [2, 3]]
