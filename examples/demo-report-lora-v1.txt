@@ -1,0 +1,46 @@
+Chart 1 (page 1)
+
+The chart shows the production of a certain product in million metric tons from 1990 to 2019. The production has been steadily increasing over the years, with the highest production recorded in 2019 at 890.5 million metric tons. The lowest production was in 1990, at 400.5 million metric tons.
+
+Characteristic: 2019; Production in million metric tons: 890.5
+Characteristic: 2018; Production in million metric tons: 870.5
+Characteristic: 2017; Production in million metric tons: 845.5
+Characteristic: 2016; Production in million metric tons: 838.5
+Characteristic: 2015; Production in million metric tons: 833.5
+Characteristic: 2014; Production in million metric tons: 820.5
+Characteristic: 2013; Production in million metric tons: 805.5
+Characteristic: 2012; Production in million metric tons: 778.5
+Characteristic: 2011; Production in million metric tons: 766.5
+Characteristic: 2010; Production in million metric tons: 735.5
+Characteristic: 2009; Production in million metric tons: 732.5
+Characteristic: 2008; Production in million metric tons: 715.5
+Characteristic: 2007; Production in million metric tons: 698.5
+Characteristic: 2006; Production in million metric tons: 681.5
+Characteristic: 2005; Production in million metric tons: 654.5
+Characteristic: 2004; Production in million metric tons: 637.5
+Characteristic: 2003; Production in million metric tons: 619.5
+Characteristic: 2002; Production in million metric tons: 602.5
+Characteristic: 2001; Production in million metric tons: 585.5
+Characteristic: 2000; Production in million metric tons: 570.5
+Characteristic: 1990; Production in million metric tons: 400.5
+
+Chart 2 (page 1)
+
+The chart displays the share of children who are wasted in five countries in 2010. Haiti had the highest rate at 6.12%, followed by Libya at 5.32%. Morocco had a rate of 5.11%, Lebanon at 4.5%, and Colombia had the lowest rate at 1.45%.
+
+Country: Haiti; Share of children who are wasted, 2010: 6.12
+Country: Libya; Share of children who are wasted, 2010: 5.32
+Country: Morocco; Share of children who are wasted, 2010: 5.11
+Country: Lebanon; Share of children who are wasted, 2010: 4.5
+Country: Colombia; Share of children who are wasted, 2010: 1.45
+
+Chart 3 (page 2)
+
+The chart shows a general trend of decreasing values from January to June. The highest value is 160 in March, and the lowest is 90 in June.
+
+Month: Jan; Value: 120
+Month: Feb; Value: 135
+Month: Mar; Value: 160
+Month: Apr; Value: 150
+Month: May; Value: 96
+Month: Jun; Value: 90

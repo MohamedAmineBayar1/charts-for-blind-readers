@@ -1,0 +1,15 @@
+{
+  "model_id": "Qwen/Qwen3-VL-2B-Instruct",
+  "adapter_id": "/adapters/lora-v1/adapter",
+  "prompt_version": "table-v1",
+  "split": "test",
+  "n": 300,
+  "seed": 0,
+  "task": "table",
+  "git_commit": "9100110b6cd500211a688f10fa5cf7a3d3116b27",
+  "rms_precision": 0.8973857945398208,
+  "rms_recall": 0.8949704249271315,
+  "rms_f1": 0.8950178017949119,
+  "rms_f1_pct_insensitive": 0.897371382513659,
+  "n_scored": 300
+}

@@ -1,0 +1,12 @@
+{
+  "model_id": "Qwen/Qwen3-VL-2B-Instruct",
+  "adapter_id": "/adapters/lora-v1/adapter",
+  "prompt_version": "qa-v1",
+  "split": "test",
+  "n": null,
+  "seed": 0,
+  "task": "qa",
+  "git_commit": "9100110b6cd500211a688f10fa5cf7a3d3116b27",
+  "relaxed_accuracy": 0.7988,
+  "n_scored": 2500
+}
