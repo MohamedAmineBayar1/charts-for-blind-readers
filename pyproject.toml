@@ -8,6 +8,7 @@ version = "0.1.0"
 description = "Charts for blind readers: chart data tables, spoken summaries and Q&A from PDFs."
 readme = "README.md"
 requires-python = ">=3.10"
+license = { text = "AGPL-3.0-only" }
 dependencies = ["datasets", "Pillow", "pymupdf", "scipy"]
 
 [project.optional-dependencies]

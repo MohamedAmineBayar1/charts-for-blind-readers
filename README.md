@@ -184,6 +184,8 @@ PDF -> find chart candidates (embedded images + clusters of vector drawings, PyM
 
 ## Data and licences
 
+- The code in this repository is licensed under [AGPL-3.0](LICENSE). Third-party data and the model
+  adapter keep the licences listed below.
 - ChartQA (Masry et al., ACL Findings 2022), GPL-3.0: questions from `HuggingFaceM4/ChartQA`,
   chart data tables from `ahmed-masry/ChartQA`. Two ChartQA charts appear in `examples/demo.pdf`.
 - RMS-F1 ported from google-research `deplot/metrics.py` (Apache-2.0); source commit in
